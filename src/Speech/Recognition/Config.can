@@ -1,0 +1,177 @@
+module Speech.Recognition.Config exposing
+    ( Config
+    , Result
+    , Alternative
+    , Event(..)
+    , RecognitionErrorCode(..)
+    , defaultConfig
+    , withLang
+    , withContinuous
+    , withInterimResults
+    , withMaxAlternatives
+    , recognitionErrorToString
+    , eventToString
+    )
+
+{-| Types and pure functions for speech recognition configuration.
+
+This module contains all the types and builder functions used by
+Speech.Recognition, separated for testability without browser APIs.
+
+@docs Config, Result, Alternative, Event, RecognitionErrorCode
+@docs defaultConfig, withLang, withContinuous, withInterimResults, withMaxAlternatives
+@docs recognitionErrorToString, eventToString
+
+-}
+
+import Speech exposing (Language)
+
+
+{-| Configuration for a speech recognition session.
+-}
+type alias Config =
+    { lang : Language
+    , continuous : Bool
+    , interimResults : Bool
+    , maxAlternatives : Int
+    }
+
+
+{-| A single recognition result (one phrase or utterance segment).
+-}
+type alias Result =
+    { alternatives : List Alternative
+    , isFinal : Bool
+    }
+
+
+{-| A single transcription alternative with its confidence score.
+-}
+type alias Alternative =
+    { transcript : String
+    , confidence : Float
+    }
+
+
+{-| Events emitted during speech recognition.
+-}
+type Event
+    = ResultReceived (List Result)
+    | SpeechStarted
+    | SpeechEnded
+    | RecognitionStarted
+    | RecognitionEnded
+    | NoMatch
+    | RecognitionError RecognitionErrorCode
+
+
+{-| Error codes specific to speech recognition.
+-}
+type RecognitionErrorCode
+    = NoSpeech
+    | Aborted
+    | AudioCapture
+    | NotAllowedError
+    | ServiceNotAllowed
+    | BadGrammar
+    | LanguageNotSupported
+    | RecUnknown String
+
+
+{-| Default recognition config: English, one-shot, no interim results,
+one alternative.
+-}
+defaultConfig : Config
+defaultConfig =
+    { lang = "en-US"
+    , continuous = False
+    , interimResults = False
+    , maxAlternatives = 1
+    }
+
+
+{-| Set the language for recognition.
+-}
+withLang : Language -> Config -> Config
+withLang lang config =
+    { config | lang = lang }
+
+
+{-| Set continuous mode (True = keep recognizing until stopped).
+-}
+withContinuous : Bool -> Config -> Config
+withContinuous continuous config =
+    { config | continuous = continuous }
+
+
+{-| Enable or disable interim (partial) results.
+-}
+withInterimResults : Bool -> Config -> Config
+withInterimResults interim config =
+    { config | interimResults = interim }
+
+
+{-| Set the maximum number of alternative transcriptions per result.
+
+Values less than 1 are clamped to 1.
+-}
+withMaxAlternatives : Int -> Config -> Config
+withMaxAlternatives n config =
+    { config | maxAlternatives = max 1 n }
+
+
+{-| Convert a recognition error code to a human-readable string.
+-}
+recognitionErrorToString : RecognitionErrorCode -> String
+recognitionErrorToString code =
+    case code of
+        NoSpeech ->
+            "No speech was detected"
+
+        Aborted ->
+            "Recognition was aborted"
+
+        AudioCapture ->
+            "Audio capture failed"
+
+        NotAllowedError ->
+            "Microphone permission was denied"
+
+        ServiceNotAllowed ->
+            "Speech recognition service is not allowed"
+
+        BadGrammar ->
+            "Error in speech grammar"
+
+        LanguageNotSupported ->
+            "Language is not supported"
+
+        RecUnknown msg ->
+            "Unknown recognition error: " ++ msg
+
+
+{-| Convert a recognition event to a human-readable string.
+-}
+eventToString : Event -> String
+eventToString event =
+    case event of
+        ResultReceived _ ->
+            "result"
+
+        SpeechStarted ->
+            "speechstart"
+
+        SpeechEnded ->
+            "speechend"
+
+        RecognitionStarted ->
+            "start"
+
+        RecognitionEnded ->
+            "end"
+
+        NoMatch ->
+            "nomatch"
+
+        RecognitionError _ ->
+            "error"

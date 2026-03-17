@@ -1,0 +1,249 @@
+module Speech.Synthesis.Config exposing
+    ( Voice
+    , Utterance
+    , UtteranceId(..)
+    , Event(..)
+    , BoundaryInfo
+    , BoundaryType(..)
+    , SynthesisError(..)
+    , defaults
+    , withVoice
+    , withLang
+    , withRate
+    , withPitch
+    , withVolume
+    , clampRate
+    , clampPitch
+    , clampVolume
+    , synthesisErrorToString
+    , boundaryTypeToString
+    , eventToString
+    )
+
+{-| Types and pure functions for speech synthesis configuration.
+
+This module contains all the types and builder functions used by
+Speech.Synthesis, separated for testability without browser APIs.
+
+@docs Voice, Utterance, UtteranceId, Event, BoundaryInfo, BoundaryType, SynthesisError
+@docs defaults, withVoice, withLang, withRate, withPitch, withVolume
+@docs clampRate, clampPitch, clampVolume
+@docs synthesisErrorToString, boundaryTypeToString, eventToString
+
+-}
+
+import Speech exposing (Language)
+
+
+{-| A voice available on the current device for speech synthesis.
+
+Voices vary by OS, browser, and installed language packs. Some voices are
+local (fast, work offline) while others are remote (higher quality, require
+network).
+-}
+type alias Voice =
+    { name : String
+    , lang : Language
+    , isDefault : Bool
+    , localService : Bool
+    , voiceUri : String
+    }
+
+
+{-| Configuration for how an utterance should be spoken.
+-}
+type alias Utterance =
+    { text : String
+    , voice : Maybe Voice
+    , lang : Maybe Language
+    , rate : Float
+    , pitch : Float
+    , volume : Float
+    }
+
+
+{-| Opaque handle to a queued or active utterance.
+
+Used to correlate events back to the utterance that triggered them.
+-}
+type UtteranceId
+    = UtteranceId Int
+
+
+{-| Events emitted during speech synthesis.
+-}
+type Event
+    = Started UtteranceId
+    | Ended UtteranceId
+    | Paused UtteranceId
+    | Resumed UtteranceId
+    | Boundary UtteranceId BoundaryInfo
+    | SynthError UtteranceId SynthesisError
+
+
+{-| Information about a word or sentence boundary during speech.
+-}
+type alias BoundaryInfo =
+    { charIndex : Int
+    , charLength : Int
+    , boundaryType : BoundaryType
+    , elapsedTime : Float
+    }
+
+
+{-| The type of boundary reached during speech.
+-}
+type BoundaryType
+    = Word
+    | Sentence
+
+
+{-| Errors specific to speech synthesis.
+-}
+type SynthesisError
+    = Canceled
+    | Interrupted
+    | AudioBusy
+    | AudioHardware
+    | SynthNetwork
+    | SynthLanguageUnavailable
+    | SynthUnknown String
+
+
+{-| Default utterance configuration. Sets rate=1.0, pitch=1.0, volume=1.0,
+and uses the browser default voice and language.
+-}
+defaults : String -> Utterance
+defaults text =
+    { text = text
+    , voice = Nothing
+    , lang = Nothing
+    , rate = 1.0
+    , pitch = 1.0
+    , volume = 1.0
+    }
+
+
+{-| Set the voice for an utterance.
+-}
+withVoice : Voice -> Utterance -> Utterance
+withVoice voice utterance =
+    { utterance | voice = Just voice }
+
+
+{-| Set the language for an utterance.
+-}
+withLang : Language -> Utterance -> Utterance
+withLang lang utterance =
+    { utterance | lang = Just lang }
+
+
+{-| Set the speaking rate (0.1 to 10.0, default 1.0).
+
+Values outside this range are clamped.
+-}
+withRate : Float -> Utterance -> Utterance
+withRate rate utterance =
+    { utterance | rate = clampRate rate }
+
+
+{-| Set the pitch (0.0 to 2.0, default 1.0).
+
+Values outside this range are clamped.
+-}
+withPitch : Float -> Utterance -> Utterance
+withPitch pitch utterance =
+    { utterance | pitch = clampPitch pitch }
+
+
+{-| Set the volume (0.0 to 1.0, default 1.0).
+
+Values outside this range are clamped.
+-}
+withVolume : Float -> Utterance -> Utterance
+withVolume vol utterance =
+    { utterance | volume = clampVolume vol }
+
+
+{-| Clamp a rate value to the valid range 0.1 to 10.0.
+-}
+clampRate : Float -> Float
+clampRate rate =
+    clamp 0.1 10.0 rate
+
+
+{-| Clamp a pitch value to the valid range 0.0 to 2.0.
+-}
+clampPitch : Float -> Float
+clampPitch pitch =
+    clamp 0.0 2.0 pitch
+
+
+{-| Clamp a volume value to the valid range 0.0 to 1.0.
+-}
+clampVolume : Float -> Float
+clampVolume vol =
+    clamp 0.0 1.0 vol
+
+
+{-| Convert a synthesis error to a human-readable string.
+-}
+synthesisErrorToString : SynthesisError -> String
+synthesisErrorToString err =
+    case err of
+        Canceled ->
+            "Utterance was canceled"
+
+        Interrupted ->
+            "Utterance was interrupted"
+
+        AudioBusy ->
+            "Audio output device is busy"
+
+        AudioHardware ->
+            "Audio hardware error"
+
+        SynthNetwork ->
+            "Network error for remote voice"
+
+        SynthLanguageUnavailable ->
+            "Requested language or voice is not available"
+
+        SynthUnknown msg ->
+            "Unknown synthesis error: " ++ msg
+
+
+{-| Convert a boundary type to a string.
+-}
+boundaryTypeToString : BoundaryType -> String
+boundaryTypeToString bt =
+    case bt of
+        Word ->
+            "word"
+
+        Sentence ->
+            "sentence"
+
+
+{-| Convert a synthesis event to a human-readable string.
+-}
+eventToString : Event -> String
+eventToString event =
+    case event of
+        Started _ ->
+            "started"
+
+        Ended _ ->
+            "ended"
+
+        Paused _ ->
+            "paused"
+
+        Resumed _ ->
+            "resumed"
+
+        Boundary _ _ ->
+            "boundary"
+
+        SynthError _ _ ->
+            "error"

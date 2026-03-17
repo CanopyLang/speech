@@ -1,0 +1,342 @@
+effect module Speech.Synthesis where { subscription = MySub } exposing
+    ( Voice
+    , Utterance
+    , UtteranceId(..)
+    , Event(..)
+    , BoundaryInfo
+    , BoundaryType(..)
+    , SynthesisError(..)
+    , defaults
+    , withVoice
+    , withLang
+    , withRate
+    , withPitch
+    , withVolume
+    , clampRate
+    , clampPitch
+    , clampVolume
+    , synthesisErrorToString
+    , boundaryTypeToString
+    , eventToString
+    , getVoices
+    , speak
+    , cancel
+    , pause
+    , resume
+    , isSpeaking
+    , isPaused
+    , isPending
+    , onEvent
+    , onVoicesChanged
+    , MySub(..)
+    , subMap
+    , State
+    )
+
+{-| Text-to-speech API wrapping the Web Speech Synthesis interface.
+
+Provides queued utterance speaking with configurable voice, rate, pitch,
+and volume. Subscribe to lifecycle events for tracking speech progress.
+
+@docs Voice, Utterance, UtteranceId, Event, BoundaryInfo, BoundaryType, SynthesisError
+@docs defaults, withVoice, withLang, withRate, withPitch, withVolume
+@docs getVoices, speak, cancel, pause, resume, isSpeaking, isPaused, isPending
+@docs onEvent, onVoicesChanged
+
+-}
+
+import Dict
+import Process
+import Speech exposing (Language, Error)
+import Speech.Synthesis.Config as Config
+import Task exposing (Task)
+
+foreign import javascript "external/speech-synthesis.js" as SynthFFI
+
+
+-- Re-export types from Config
+type alias Voice = Config.Voice
+type alias Utterance = Config.Utterance
+type alias BoundaryInfo = Config.BoundaryInfo
+type UtteranceId = Config.UtteranceId
+type Event = Config.Event
+type BoundaryType = Config.BoundaryType
+type SynthesisError = Config.SynthesisError
+
+
+defaults : String -> Utterance
+defaults = Config.defaults
+
+withVoice : Voice -> Utterance -> Utterance
+withVoice = Config.withVoice
+
+withLang : Language -> Utterance -> Utterance
+withLang = Config.withLang
+
+withRate : Float -> Utterance -> Utterance
+withRate = Config.withRate
+
+withPitch : Float -> Utterance -> Utterance
+withPitch = Config.withPitch
+
+withVolume : Float -> Utterance -> Utterance
+withVolume = Config.withVolume
+
+clampRate : Float -> Float
+clampRate = Config.clampRate
+
+clampPitch : Float -> Float
+clampPitch = Config.clampPitch
+
+clampVolume : Float -> Float
+clampVolume = Config.clampVolume
+
+synthesisErrorToString : SynthesisError -> String
+synthesisErrorToString = Config.synthesisErrorToString
+
+boundaryTypeToString : BoundaryType -> String
+boundaryTypeToString = Config.boundaryTypeToString
+
+eventToString : Event -> String
+eventToString = Config.eventToString
+
+
+{-| Get the list of voices available on this device.
+-}
+getVoices : Task Never (List Voice)
+getVoices =
+    SynthFFI.getVoices
+
+
+{-| Speak an utterance. Adds to the speech queue.
+-}
+speak : Utterance -> Task Error UtteranceId
+speak utterance =
+    SynthFFI.speak utterance
+
+
+{-| Cancel all speech.
+-}
+cancel : Cmd msg
+cancel =
+    SynthFFI.cancel
+
+
+{-| Pause the currently speaking utterance.
+-}
+pause : Cmd msg
+pause =
+    SynthFFI.pause
+
+
+{-| Resume a paused utterance.
+-}
+resume : Cmd msg
+resume =
+    SynthFFI.resume
+
+
+{-| Check whether the synthesizer is currently speaking.
+-}
+isSpeaking : Task Never Bool
+isSpeaking =
+    SynthFFI.isSpeaking
+
+
+{-| Check whether the synthesizer is currently paused.
+-}
+isPaused : Task Never Bool
+isPaused =
+    SynthFFI.isPaused
+
+
+{-| Check whether there are utterances in the queue.
+-}
+isPending : Task Never Bool
+isPending =
+    SynthFFI.isPending
+
+
+-- SUBSCRIPTIONS
+
+
+type MySub msg
+    = EventSub (Event -> msg)
+    | VoicesChangedSub (List Voice -> msg)
+
+
+subMap : (a -> b) -> MySub a -> MySub b
+subMap func mySub =
+    case mySub of
+        EventSub tagger ->
+            EventSub (func << tagger)
+
+        VoicesChangedSub tagger ->
+            VoicesChangedSub (func << tagger)
+
+
+{-| Subscribe to speech synthesis events.
+-}
+onEvent : (Event -> msg) -> Sub msg
+onEvent tagger =
+    subscription (EventSub tagger)
+
+
+{-| Subscribe to voice list changes.
+-}
+onVoicesChanged : (List Voice -> msg) -> Sub msg
+onVoicesChanged tagger =
+    subscription (VoicesChangedSub tagger)
+
+
+-- EFFECT MANAGER
+
+
+type alias State msg =
+    { subs : List (MySub msg)
+    , eventPid : Maybe Process.Id
+    , voicesPid : Maybe Process.Id
+    }
+
+
+type SelfMsg
+    = GotSynthEvent Event
+    | GotVoicesChanged (List Voice)
+
+
+init : Task Never (State msg)
+init =
+    Task.succeed
+        { subs = []
+        , eventPid = Nothing
+        , voicesPid = Nothing
+        }
+
+
+onSelfMsg : Platform.Router msg SelfMsg -> SelfMsg -> State msg -> Task Never (State msg)
+onSelfMsg router selfMsg state =
+    case selfMsg of
+        GotSynthEvent event ->
+            let
+                sendAll =
+                    List.filterMap (extractEventMsg event) state.subs
+            in
+            Task.sequence (List.map (Platform.sendToApp router) sendAll)
+                |> Task.andThen (\_ -> Task.succeed state)
+
+        GotVoicesChanged voices ->
+            let
+                sendAll =
+                    List.filterMap (extractVoicesMsg voices) state.subs
+            in
+            Task.sequence (List.map (Platform.sendToApp router) sendAll)
+                |> Task.andThen (\_ -> Task.succeed state)
+
+
+extractEventMsg : Event -> MySub msg -> Maybe msg
+extractEventMsg event mySub =
+    case mySub of
+        EventSub tagger ->
+            Just (tagger event)
+
+        VoicesChangedSub _ ->
+            Nothing
+
+
+extractVoicesMsg : List Voice -> MySub msg -> Maybe msg
+extractVoicesMsg voices mySub =
+    case mySub of
+        EventSub _ ->
+            Nothing
+
+        VoicesChangedSub tagger ->
+            Just (tagger voices)
+
+
+onEffects : Platform.Router msg SelfMsg -> List (MySub msg) -> State msg -> Task Never (State msg)
+onEffects router subs state =
+    let
+        hasEventSubs =
+            List.any isEventSub subs
+
+        hasVoicesSubs =
+            List.any isVoicesSub subs
+
+        needsEventPid =
+            hasEventSubs && isNothing state.eventPid
+
+        needsVoicesPid =
+            hasVoicesSubs && isNothing state.voicesPid
+
+        killEventPid =
+            killIfUnneeded (not hasEventSubs) state.eventPid
+
+        killVoicesPid =
+            killIfUnneeded (not hasVoicesSubs) state.voicesPid
+    in
+    killEventPid
+        |> Task.andThen (\_ -> killVoicesPid)
+        |> Task.andThen (\_ -> spawnEventIfNeeded router needsEventPid state.eventPid)
+        |> Task.andThen (\ePid -> spawnVoicesIfNeeded router needsVoicesPid state.voicesPid
+            |> Task.andThen (\vPid ->
+                Task.succeed { subs = subs, eventPid = ePid, voicesPid = vPid }
+            )
+        )
+
+
+isEventSub : MySub msg -> Bool
+isEventSub mySub =
+    case mySub of
+        EventSub _ ->
+            True
+
+        VoicesChangedSub _ ->
+            False
+
+
+isVoicesSub : MySub msg -> Bool
+isVoicesSub mySub =
+    case mySub of
+        EventSub _ ->
+            False
+
+        VoicesChangedSub _ ->
+            True
+
+
+isNothing : Maybe a -> Bool
+isNothing m =
+    case m of
+        Nothing ->
+            True
+
+        Just _ ->
+            False
+
+
+killIfUnneeded : Bool -> Maybe Process.Id -> Task Never ()
+killIfUnneeded shouldKill maybePid =
+    case ( shouldKill, maybePid ) of
+        ( True, Just pid ) ->
+            Process.kill pid
+
+        _ ->
+            Task.succeed ()
+
+
+spawnEventIfNeeded : Platform.Router msg SelfMsg -> Bool -> Maybe Process.Id -> Task Never (Maybe Process.Id)
+spawnEventIfNeeded router needed existing =
+    if needed then
+        Process.spawn (SynthFFI.onSynthEvent (\event -> Platform.sendToSelf router (GotSynthEvent event)))
+            |> Task.map Just
+    else
+        Task.succeed existing
+
+
+spawnVoicesIfNeeded : Platform.Router msg SelfMsg -> Bool -> Maybe Process.Id -> Task Never (Maybe Process.Id)
+spawnVoicesIfNeeded router needed existing =
+    if needed then
+        Process.spawn (SynthFFI.onVoicesChanged (\voices -> Platform.sendToSelf router (GotVoicesChanged voices)))
+            |> Task.map Just
+    else
+        Task.succeed existing

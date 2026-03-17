@@ -1,0 +1,456 @@
+module Test.Speech.Synthesis exposing (main, tests)
+
+import Basics exposing (..)
+import Speech.Synthesis exposing
+    ( Voice, Utterance, Event(..), BoundaryInfo
+    , BoundaryType(..), SynthesisError(..), UtteranceId(..)
+    , defaults, withVoice, withLang, withRate, withPitch, withVolume
+    , clampRate, clampPitch, clampVolume
+    , synthesisErrorToString, boundaryTypeToString, eventToString
+    )
+import Test exposing (..)
+import Expect
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Speech.Synthesis"
+        [ defaultsTests
+        , withVoiceTests
+        , withLangTests
+        , withRateTests
+        , withPitchTests
+        , withVolumeTests
+        , clampTests
+        , synthesisErrorToStringTests
+        , boundaryTypeToStringTests
+        , eventToStringTests
+        , boundaryInfoTests
+        , utteranceRecordTests
+        ]
+
+
+sampleVoice : Voice
+sampleVoice =
+    { name = "Test Voice"
+    , lang = "en-US"
+    , isDefault = True
+    , localService = True
+    , voiceUri = "test://voice/1"
+    }
+
+
+defaultsTests : Test
+defaultsTests =
+    describe "defaults"
+        [ test "sets text" <|
+            \() ->
+                (defaults "hello").text
+                    |> Expect.equal "hello"
+        , test "sets voice to Nothing" <|
+            \() ->
+                (defaults "hello").voice
+                    |> Expect.equal Nothing
+        , test "sets lang to Nothing" <|
+            \() ->
+                (defaults "hello").lang
+                    |> Expect.equal Nothing
+        , test "sets rate to 1.0" <|
+            \() ->
+                (defaults "hello").rate
+                    |> Expect.within (Expect.Absolute 0.001) 1.0
+        , test "sets pitch to 1.0" <|
+            \() ->
+                (defaults "hello").pitch
+                    |> Expect.within (Expect.Absolute 0.001) 1.0
+        , test "sets volume to 1.0" <|
+            \() ->
+                (defaults "hello").volume
+                    |> Expect.within (Expect.Absolute 0.001) 1.0
+        , test "empty text" <|
+            \() ->
+                (defaults "").text
+                    |> Expect.equal ""
+        , test "long text" <|
+            \() ->
+                (defaults "This is a longer piece of text for testing purposes.").text
+                    |> String.length
+                    |> Expect.greaterThan 10
+        ]
+
+
+withVoiceTests : Test
+withVoiceTests =
+    describe "withVoice"
+        [ test "sets voice on utterance" <|
+            \() ->
+                (defaults "test" |> withVoice sampleVoice).voice
+                    |> Expect.equal (Just sampleVoice)
+        , test "preserves text" <|
+            \() ->
+                (defaults "test" |> withVoice sampleVoice).text
+                    |> Expect.equal "test"
+        , test "preserves rate" <|
+            \() ->
+                (defaults "test" |> withRate 2.0 |> withVoice sampleVoice).rate
+                    |> Expect.within (Expect.Absolute 0.001) 2.0
+        ]
+
+
+withLangTests : Test
+withLangTests =
+    describe "withLang"
+        [ test "sets language" <|
+            \() ->
+                (defaults "test" |> withLang "fr-FR").lang
+                    |> Expect.equal (Just "fr-FR")
+        , test "preserves text" <|
+            \() ->
+                (defaults "test" |> withLang "ja-JP").text
+                    |> Expect.equal "test"
+        , test "overrides previous lang" <|
+            \() ->
+                (defaults "test" |> withLang "en-US" |> withLang "de-DE").lang
+                    |> Expect.equal (Just "de-DE")
+        ]
+
+
+withRateTests : Test
+withRateTests =
+    describe "withRate"
+        [ test "sets rate within range" <|
+            \() ->
+                (defaults "test" |> withRate 2.0).rate
+                    |> Expect.within (Expect.Absolute 0.001) 2.0
+        , test "clamps rate below minimum" <|
+            \() ->
+                (defaults "test" |> withRate 0.01).rate
+                    |> Expect.within (Expect.Absolute 0.001) 0.1
+        , test "clamps rate above maximum" <|
+            \() ->
+                (defaults "test" |> withRate 15.0).rate
+                    |> Expect.within (Expect.Absolute 0.001) 10.0
+        , test "allows minimum rate" <|
+            \() ->
+                (defaults "test" |> withRate 0.1).rate
+                    |> Expect.within (Expect.Absolute 0.001) 0.1
+        , test "allows maximum rate" <|
+            \() ->
+                (defaults "test" |> withRate 10.0).rate
+                    |> Expect.within (Expect.Absolute 0.001) 10.0
+        ]
+
+
+withPitchTests : Test
+withPitchTests =
+    describe "withPitch"
+        [ test "sets pitch within range" <|
+            \() ->
+                (defaults "test" |> withPitch 1.5).pitch
+                    |> Expect.within (Expect.Absolute 0.001) 1.5
+        , test "clamps pitch below minimum" <|
+            \() ->
+                (defaults "test" |> withPitch -1.0).pitch
+                    |> Expect.within (Expect.Absolute 0.001) 0.0
+        , test "clamps pitch above maximum" <|
+            \() ->
+                (defaults "test" |> withPitch 3.0).pitch
+                    |> Expect.within (Expect.Absolute 0.001) 2.0
+        , test "allows minimum pitch" <|
+            \() ->
+                (defaults "test" |> withPitch 0.0).pitch
+                    |> Expect.within (Expect.Absolute 0.001) 0.0
+        , test "allows maximum pitch" <|
+            \() ->
+                (defaults "test" |> withPitch 2.0).pitch
+                    |> Expect.within (Expect.Absolute 0.001) 2.0
+        ]
+
+
+withVolumeTests : Test
+withVolumeTests =
+    describe "withVolume"
+        [ test "sets volume within range" <|
+            \() ->
+                (defaults "test" |> withVolume 0.5).volume
+                    |> Expect.within (Expect.Absolute 0.001) 0.5
+        , test "clamps volume below minimum" <|
+            \() ->
+                (defaults "test" |> withVolume -0.5).volume
+                    |> Expect.within (Expect.Absolute 0.001) 0.0
+        , test "clamps volume above maximum" <|
+            \() ->
+                (defaults "test" |> withVolume 1.5).volume
+                    |> Expect.within (Expect.Absolute 0.001) 1.0
+        , test "allows minimum volume" <|
+            \() ->
+                (defaults "test" |> withVolume 0.0).volume
+                    |> Expect.within (Expect.Absolute 0.001) 0.0
+        , test "allows maximum volume" <|
+            \() ->
+                (defaults "test" |> withVolume 1.0).volume
+                    |> Expect.within (Expect.Absolute 0.001) 1.0
+        ]
+
+
+clampTests : Test
+clampTests =
+    describe "clamp helpers"
+        [ test "clampRate low" <|
+            \() ->
+                clampRate 0.0
+                    |> Expect.within (Expect.Absolute 0.001) 0.1
+        , test "clampRate high" <|
+            \() ->
+                clampRate 100.0
+                    |> Expect.within (Expect.Absolute 0.001) 10.0
+        , test "clampRate mid" <|
+            \() ->
+                clampRate 5.0
+                    |> Expect.within (Expect.Absolute 0.001) 5.0
+        , test "clampPitch low" <|
+            \() ->
+                clampPitch -1.0
+                    |> Expect.within (Expect.Absolute 0.001) 0.0
+        , test "clampPitch high" <|
+            \() ->
+                clampPitch 5.0
+                    |> Expect.within (Expect.Absolute 0.001) 2.0
+        , test "clampPitch mid" <|
+            \() ->
+                clampPitch 1.0
+                    |> Expect.within (Expect.Absolute 0.001) 1.0
+        , test "clampVolume low" <|
+            \() ->
+                clampVolume -0.1
+                    |> Expect.within (Expect.Absolute 0.001) 0.0
+        , test "clampVolume high" <|
+            \() ->
+                clampVolume 2.0
+                    |> Expect.within (Expect.Absolute 0.001) 1.0
+        , test "clampVolume mid" <|
+            \() ->
+                clampVolume 0.5
+                    |> Expect.within (Expect.Absolute 0.001) 0.5
+        ]
+
+
+synthesisErrorToStringTests : Test
+synthesisErrorToStringTests =
+    describe "synthesisErrorToString"
+        [ test "Canceled" <|
+            \() ->
+                synthesisErrorToString Canceled
+                    |> Expect.equal "Utterance was canceled"
+        , test "Interrupted" <|
+            \() ->
+                synthesisErrorToString Interrupted
+                    |> Expect.equal "Utterance was interrupted"
+        , test "AudioBusy" <|
+            \() ->
+                synthesisErrorToString AudioBusy
+                    |> Expect.equal "Audio output device is busy"
+        , test "AudioHardware" <|
+            \() ->
+                synthesisErrorToString AudioHardware
+                    |> Expect.equal "Audio hardware error"
+        , test "SynthNetwork" <|
+            \() ->
+                synthesisErrorToString SynthNetwork
+                    |> Expect.equal "Network error for remote voice"
+        , test "SynthLanguageUnavailable" <|
+            \() ->
+                synthesisErrorToString SynthLanguageUnavailable
+                    |> Expect.equal "Requested language or voice is not available"
+        , test "SynthUnknown" <|
+            \() ->
+                synthesisErrorToString (SynthUnknown "custom err")
+                    |> Expect.equal "Unknown synthesis error: custom err"
+        , test "SynthUnknown with empty" <|
+            \() ->
+                synthesisErrorToString (SynthUnknown "")
+                    |> Expect.equal "Unknown synthesis error: "
+        ]
+
+
+boundaryTypeToStringTests : Test
+boundaryTypeToStringTests =
+    describe "boundaryTypeToString"
+        [ test "Word" <|
+            \() ->
+                boundaryTypeToString Word
+                    |> Expect.equal "word"
+        , test "Sentence" <|
+            \() ->
+                boundaryTypeToString Sentence
+                    |> Expect.equal "sentence"
+        ]
+
+
+eventToStringTests : Test
+eventToStringTests =
+    describe "eventToString"
+        [ test "Started" <|
+            \() ->
+                eventToString (Started (UtteranceId 1))
+                    |> Expect.equal "started"
+        , test "Ended" <|
+            \() ->
+                eventToString (Ended (UtteranceId 1))
+                    |> Expect.equal "ended"
+        , test "Paused" <|
+            \() ->
+                eventToString (Paused (UtteranceId 1))
+                    |> Expect.equal "paused"
+        , test "Resumed" <|
+            \() ->
+                eventToString (Resumed (UtteranceId 1))
+                    |> Expect.equal "resumed"
+        , test "Boundary" <|
+            \() ->
+                let
+                    info =
+                        { charIndex = 0
+                        , charLength = 5
+                        , boundaryType = Word
+                        , elapsedTime = 0.5
+                        }
+                in
+                eventToString (Boundary (UtteranceId 1) info)
+                    |> Expect.equal "boundary"
+        , test "SynthError" <|
+            \() ->
+                eventToString (SynthError (UtteranceId 1) Canceled)
+                    |> Expect.equal "error"
+        ]
+
+
+boundaryInfoTests : Test
+boundaryInfoTests =
+    describe "BoundaryInfo record"
+        [ test "creates valid record" <|
+            \() ->
+                let
+                    info =
+                        { charIndex = 5
+                        , charLength = 3
+                        , boundaryType = Word
+                        , elapsedTime = 1.23
+                        }
+                in
+                info.charIndex
+                    |> Expect.equal 5
+        , test "sentence boundary type" <|
+            \() ->
+                let
+                    info =
+                        { charIndex = 0
+                        , charLength = 20
+                        , boundaryType = Sentence
+                        , elapsedTime = 0.0
+                        }
+                in
+                boundaryTypeToString info.boundaryType
+                    |> Expect.equal "sentence"
+        , test "charLength field" <|
+            \() ->
+                let
+                    info =
+                        { charIndex = 10
+                        , charLength = 7
+                        , boundaryType = Word
+                        , elapsedTime = 2.5
+                        }
+                in
+                info.charLength
+                    |> Expect.equal 7
+        , test "elapsedTime field" <|
+            \() ->
+                let
+                    info =
+                        { charIndex = 0
+                        , charLength = 0
+                        , boundaryType = Word
+                        , elapsedTime = 3.14
+                        }
+                in
+                info.elapsedTime
+                    |> Expect.within (Expect.Absolute 0.001) 3.14
+        ]
+
+
+utteranceRecordTests : Test
+utteranceRecordTests =
+    describe "Utterance record manipulation"
+        [ test "chaining builders preserves all fields" <|
+            \() ->
+                let
+                    u =
+                        defaults "hello world"
+                            |> withVoice sampleVoice
+                            |> withLang "en-GB"
+                            |> withRate 1.5
+                            |> withPitch 0.8
+                            |> withVolume 0.7
+                in
+                u.text
+                    |> Expect.equal "hello world"
+        , test "chained rate is correct" <|
+            \() ->
+                let
+                    u =
+                        defaults "test"
+                            |> withRate 1.5
+                            |> withPitch 0.8
+                            |> withVolume 0.7
+                in
+                u.rate
+                    |> Expect.within (Expect.Absolute 0.001) 1.5
+        , test "chained pitch is correct" <|
+            \() ->
+                let
+                    u =
+                        defaults "test"
+                            |> withRate 1.5
+                            |> withPitch 0.8
+                            |> withVolume 0.7
+                in
+                u.pitch
+                    |> Expect.within (Expect.Absolute 0.001) 0.8
+        , test "chained volume is correct" <|
+            \() ->
+                let
+                    u =
+                        defaults "test"
+                            |> withRate 1.5
+                            |> withPitch 0.8
+                            |> withVolume 0.7
+                in
+                u.volume
+                    |> Expect.within (Expect.Absolute 0.001) 0.7
+        , test "voice record fields" <|
+            \() ->
+                sampleVoice.name
+                    |> Expect.equal "Test Voice"
+        , test "voice lang field" <|
+            \() ->
+                sampleVoice.lang
+                    |> Expect.equal "en-US"
+        , test "voice isDefault field" <|
+            \() ->
+                sampleVoice.isDefault
+                    |> Expect.equal True
+        , test "voice localService field" <|
+            \() ->
+                sampleVoice.localService
+                    |> Expect.equal True
+        , test "voice voiceUri field" <|
+            \() ->
+                sampleVoice.voiceUri
+                    |> Expect.equal "test://voice/1"
+        ]

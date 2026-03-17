@@ -1,0 +1,366 @@
+module Test.Speech.Recognition exposing (main, tests)
+
+import Basics exposing (..)
+import Speech.Recognition exposing
+    ( Config, Result, Alternative
+    , Event(..), RecognitionErrorCode(..)
+    , defaultConfig
+    , withLang, withContinuous, withInterimResults, withMaxAlternatives
+    , recognitionErrorToString, eventToString
+    )
+import Test exposing (..)
+import Expect
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Speech.Recognition"
+        [ defaultConfigTests
+        , withLangTests
+        , withContinuousTests
+        , withInterimResultsTests
+        , withMaxAlternativesTests
+        , recognitionErrorToStringTests
+        , eventToStringTests
+        , resultRecordTests
+        , alternativeRecordTests
+        , configChainingTests
+        ]
+
+
+defaultConfigTests : Test
+defaultConfigTests =
+    describe "defaultConfig"
+        [ test "language is en-US" <|
+            \() ->
+                defaultConfig.lang
+                    |> Expect.equal "en-US"
+        , test "continuous is False" <|
+            \() ->
+                defaultConfig.continuous
+                    |> Expect.equal False
+        , test "interimResults is False" <|
+            \() ->
+                defaultConfig.interimResults
+                    |> Expect.equal False
+        , test "maxAlternatives is 1" <|
+            \() ->
+                defaultConfig.maxAlternatives
+                    |> Expect.equal 1
+        ]
+
+
+withLangTests : Test
+withLangTests =
+    describe "withLang"
+        [ test "sets language" <|
+            \() ->
+                (defaultConfig |> withLang "fr-FR").lang
+                    |> Expect.equal "fr-FR"
+        , test "preserves continuous" <|
+            \() ->
+                (defaultConfig |> withLang "ja-JP").continuous
+                    |> Expect.equal False
+        , test "preserves interimResults" <|
+            \() ->
+                (defaultConfig |> withLang "zh-CN").interimResults
+                    |> Expect.equal False
+        , test "overrides previous lang" <|
+            \() ->
+                (defaultConfig |> withLang "en-GB" |> withLang "de-DE").lang
+                    |> Expect.equal "de-DE"
+        ]
+
+
+withContinuousTests : Test
+withContinuousTests =
+    describe "withContinuous"
+        [ test "sets continuous to True" <|
+            \() ->
+                (defaultConfig |> withContinuous True).continuous
+                    |> Expect.equal True
+        , test "sets continuous to False" <|
+            \() ->
+                (defaultConfig |> withContinuous True |> withContinuous False).continuous
+                    |> Expect.equal False
+        , test "preserves lang" <|
+            \() ->
+                (defaultConfig |> withLang "es-ES" |> withContinuous True).lang
+                    |> Expect.equal "es-ES"
+        ]
+
+
+withInterimResultsTests : Test
+withInterimResultsTests =
+    describe "withInterimResults"
+        [ test "enables interim results" <|
+            \() ->
+                (defaultConfig |> withInterimResults True).interimResults
+                    |> Expect.equal True
+        , test "disables interim results" <|
+            \() ->
+                (defaultConfig |> withInterimResults True |> withInterimResults False).interimResults
+                    |> Expect.equal False
+        , test "preserves maxAlternatives" <|
+            \() ->
+                (defaultConfig |> withMaxAlternatives 3 |> withInterimResults True).maxAlternatives
+                    |> Expect.equal 3
+        ]
+
+
+withMaxAlternativesTests : Test
+withMaxAlternativesTests =
+    describe "withMaxAlternatives"
+        [ test "sets max alternatives" <|
+            \() ->
+                (defaultConfig |> withMaxAlternatives 5).maxAlternatives
+                    |> Expect.equal 5
+        , test "clamps to minimum 1" <|
+            \() ->
+                (defaultConfig |> withMaxAlternatives 0).maxAlternatives
+                    |> Expect.equal 1
+        , test "clamps negative to 1" <|
+            \() ->
+                (defaultConfig |> withMaxAlternatives -5).maxAlternatives
+                    |> Expect.equal 1
+        , test "allows 1" <|
+            \() ->
+                (defaultConfig |> withMaxAlternatives 1).maxAlternatives
+                    |> Expect.equal 1
+        , test "preserves lang" <|
+            \() ->
+                (defaultConfig |> withLang "ko-KR" |> withMaxAlternatives 3).lang
+                    |> Expect.equal "ko-KR"
+        ]
+
+
+recognitionErrorToStringTests : Test
+recognitionErrorToStringTests =
+    describe "recognitionErrorToString"
+        [ test "NoSpeech" <|
+            \() ->
+                recognitionErrorToString NoSpeech
+                    |> Expect.equal "No speech was detected"
+        , test "Aborted" <|
+            \() ->
+                recognitionErrorToString Aborted
+                    |> Expect.equal "Recognition was aborted"
+        , test "AudioCapture" <|
+            \() ->
+                recognitionErrorToString AudioCapture
+                    |> Expect.equal "Audio capture failed"
+        , test "NotAllowedError" <|
+            \() ->
+                recognitionErrorToString NotAllowedError
+                    |> Expect.equal "Microphone permission was denied"
+        , test "ServiceNotAllowed" <|
+            \() ->
+                recognitionErrorToString ServiceNotAllowed
+                    |> Expect.equal "Speech recognition service is not allowed"
+        , test "BadGrammar" <|
+            \() ->
+                recognitionErrorToString BadGrammar
+                    |> Expect.equal "Error in speech grammar"
+        , test "LanguageNotSupported" <|
+            \() ->
+                recognitionErrorToString LanguageNotSupported
+                    |> Expect.equal "Language is not supported"
+        , test "RecUnknown" <|
+            \() ->
+                recognitionErrorToString (RecUnknown "custom")
+                    |> Expect.equal "Unknown recognition error: custom"
+        , test "RecUnknown with empty" <|
+            \() ->
+                recognitionErrorToString (RecUnknown "")
+                    |> Expect.equal "Unknown recognition error: "
+        ]
+
+
+eventToStringTests : Test
+eventToStringTests =
+    describe "eventToString"
+        [ test "ResultReceived" <|
+            \() ->
+                eventToString (ResultReceived [])
+                    |> Expect.equal "result"
+        , test "SpeechStarted" <|
+            \() ->
+                eventToString SpeechStarted
+                    |> Expect.equal "speechstart"
+        , test "SpeechEnded" <|
+            \() ->
+                eventToString SpeechEnded
+                    |> Expect.equal "speechend"
+        , test "RecognitionStarted" <|
+            \() ->
+                eventToString RecognitionStarted
+                    |> Expect.equal "start"
+        , test "RecognitionEnded" <|
+            \() ->
+                eventToString RecognitionEnded
+                    |> Expect.equal "end"
+        , test "NoMatch" <|
+            \() ->
+                eventToString NoMatch
+                    |> Expect.equal "nomatch"
+        , test "RecognitionError" <|
+            \() ->
+                eventToString (RecognitionError NoSpeech)
+                    |> Expect.equal "error"
+        ]
+
+
+resultRecordTests : Test
+resultRecordTests =
+    describe "Result record"
+        [ test "creates final result" <|
+            \() ->
+                let
+                    r =
+                        { alternatives =
+                            [ { transcript = "hello", confidence = 0.95 } ]
+                        , isFinal = True
+                        }
+                in
+                r.isFinal
+                    |> Expect.equal True
+        , test "creates interim result" <|
+            \() ->
+                let
+                    r =
+                        { alternatives =
+                            [ { transcript = "hel", confidence = 0.5 } ]
+                        , isFinal = False
+                        }
+                in
+                r.isFinal
+                    |> Expect.equal False
+        , test "result with multiple alternatives" <|
+            \() ->
+                let
+                    r =
+                        { alternatives =
+                            [ { transcript = "hello", confidence = 0.95 }
+                            , { transcript = "halo", confidence = 0.3 }
+                            ]
+                        , isFinal = True
+                        }
+                in
+                List.length r.alternatives
+                    |> Expect.equal 2
+        , test "result with empty alternatives" <|
+            \() ->
+                let
+                    r =
+                        { alternatives = []
+                        , isFinal = True
+                        }
+                in
+                List.length r.alternatives
+                    |> Expect.equal 0
+        ]
+
+
+alternativeRecordTests : Test
+alternativeRecordTests =
+    describe "Alternative record"
+        [ test "transcript field" <|
+            \() ->
+                let
+                    alt =
+                        { transcript = "hello world"
+                        , confidence = 0.92
+                        }
+                in
+                alt.transcript
+                    |> Expect.equal "hello world"
+        , test "confidence field" <|
+            \() ->
+                let
+                    alt =
+                        { transcript = "test"
+                        , confidence = 0.87
+                        }
+                in
+                alt.confidence
+                    |> Expect.within (Expect.Absolute 0.001) 0.87
+        , test "zero confidence" <|
+            \() ->
+                let
+                    alt =
+                        { transcript = "interim"
+                        , confidence = 0.0
+                        }
+                in
+                alt.confidence
+                    |> Expect.within (Expect.Absolute 0.001) 0.0
+        , test "full confidence" <|
+            \() ->
+                let
+                    alt =
+                        { transcript = "certain"
+                        , confidence = 1.0
+                        }
+                in
+                alt.confidence
+                    |> Expect.within (Expect.Absolute 0.001) 1.0
+        ]
+
+
+configChainingTests : Test
+configChainingTests =
+    describe "Config builder chaining"
+        [ test "chain all builders" <|
+            \() ->
+                let
+                    config =
+                        defaultConfig
+                            |> withLang "fr-FR"
+                            |> withContinuous True
+                            |> withInterimResults True
+                            |> withMaxAlternatives 3
+                in
+                config.lang
+                    |> Expect.equal "fr-FR"
+        , test "chained continuous" <|
+            \() ->
+                let
+                    config =
+                        defaultConfig
+                            |> withLang "fr-FR"
+                            |> withContinuous True
+                            |> withInterimResults True
+                            |> withMaxAlternatives 3
+                in
+                config.continuous
+                    |> Expect.equal True
+        , test "chained interimResults" <|
+            \() ->
+                let
+                    config =
+                        defaultConfig
+                            |> withLang "fr-FR"
+                            |> withContinuous True
+                            |> withInterimResults True
+                            |> withMaxAlternatives 3
+                in
+                config.interimResults
+                    |> Expect.equal True
+        , test "chained maxAlternatives" <|
+            \() ->
+                let
+                    config =
+                        defaultConfig
+                            |> withLang "fr-FR"
+                            |> withContinuous True
+                            |> withInterimResults True
+                            |> withMaxAlternatives 3
+                in
+                config.maxAlternatives
+                    |> Expect.equal 3
+        ]

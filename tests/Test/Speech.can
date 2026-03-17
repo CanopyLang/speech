@@ -1,0 +1,71 @@
+module Test.Speech exposing (main, tests)
+
+import Basics exposing (..)
+import Speech exposing (Error(..), errorToString)
+import Test exposing (..)
+import Expect
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Speech"
+        [ errorTypeTests
+        , errorToStringTests
+        ]
+
+
+errorTypeTests : Test
+errorTypeTests =
+    describe "Error type construction"
+        [ test "ApiUnavailable can be constructed" <|
+            \() ->
+                errorToString ApiUnavailable
+                    |> String.contains "not available"
+                    |> Expect.equal True
+        , test "NetworkError can be constructed" <|
+            \() ->
+                errorToString NetworkError
+                    |> String.contains "network"
+                    |> Expect.equal True
+        , test "NotAllowed can be constructed" <|
+            \() ->
+                errorToString NotAllowed
+                    |> String.contains "not allowed"
+                    |> Expect.equal True
+        , test "UnknownError wraps message" <|
+            \() ->
+                errorToString (UnknownError "test error")
+                    |> String.contains "test error"
+                    |> Expect.equal True
+        ]
+
+
+errorToStringTests : Test
+errorToStringTests =
+    describe "errorToString"
+        [ test "ApiUnavailable message" <|
+            \() ->
+                errorToString ApiUnavailable
+                    |> Expect.equal "The Web Speech API is not available in this browser"
+        , test "NetworkError message" <|
+            \() ->
+                errorToString NetworkError
+                    |> Expect.equal "A network error occurred"
+        , test "NotAllowed message" <|
+            \() ->
+                errorToString NotAllowed
+                    |> Expect.equal "The operation was not allowed"
+        , test "UnknownError message" <|
+            \() ->
+                errorToString (UnknownError "something broke")
+                    |> Expect.equal "Unknown error: something broke"
+        , test "UnknownError with empty message" <|
+            \() ->
+                errorToString (UnknownError "")
+                    |> Expect.equal "Unknown error: "
+        ]

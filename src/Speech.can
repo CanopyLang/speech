@@ -1,0 +1,73 @@
+module Speech exposing
+    ( Language
+    , Error(..)
+    , isSynthesisAvailable
+    , isRecognitionAvailable
+    , errorToString
+    )
+
+{-| Shared types for the Web Speech API.
+
+This module provides types and availability checks used by both
+Speech.Synthesis (text-to-speech) and Speech.Recognition (speech-to-text).
+
+@docs Language, Error, isSynthesisAvailable, isRecognitionAvailable, errorToString
+
+-}
+
+import Task exposing (Task)
+
+foreign import javascript "external/speech-synthesis.js" as SynthFFI
+foreign import javascript "external/speech-recognition.js" as RecogFFI
+
+
+{-| Language identifier for speech operations (BCP 47 format).
+
+Examples: "en-US", "fr-FR", "ja-JP", "zh-CN"
+-}
+type alias Language =
+    String
+
+
+{-| Errors common to speech operations.
+-}
+type Error
+    = ApiUnavailable
+    | NetworkError
+    | NotAllowed
+    | UnknownError String
+
+
+{-| Check whether the Speech Synthesis API is available.
+-}
+isSynthesisAvailable : Task Never Bool
+isSynthesisAvailable =
+    SynthFFI.isSynthesisAvailable
+
+
+{-| Check whether the Speech Recognition API is available.
+
+Note: Speech Recognition is currently only supported in Chromium-based
+browsers (Chrome, Edge). Firefox and Safari do not support it.
+-}
+isRecognitionAvailable : Task Never Bool
+isRecognitionAvailable =
+    RecogFFI.isRecognitionAvailable
+
+
+{-| Convert a speech error to a human-readable string.
+-}
+errorToString : Error -> String
+errorToString error =
+    case error of
+        ApiUnavailable ->
+            "The Web Speech API is not available in this browser"
+
+        NetworkError ->
+            "A network error occurred"
+
+        NotAllowed ->
+            "The operation was not allowed"
+
+        UnknownError msg ->
+            "Unknown error: " ++ msg
