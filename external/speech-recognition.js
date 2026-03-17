@@ -55,6 +55,10 @@ function requestPermission(activation) {
  * @returns {boolean} false (Cmd)
  */
 function start(permitted, config) {
+    return _startImpl(permitted, config);
+}
+
+function _startImpl(permitted, config) {
     if (typeof window === 'undefined') { return false; }
 
     var SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;

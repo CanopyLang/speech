@@ -2,11 +2,14 @@ module Test.Speech.Synthesis exposing (main, tests)
 
 import Basics exposing (..)
 import Speech.Synthesis exposing
-    ( Voice, Utterance, Event(..), BoundaryInfo
-    , BoundaryType(..), SynthesisError(..), UtteranceId(..)
+    ( Voice, Utterance, Event, BoundaryInfo
+    , BoundaryType, SynthesisError, UtteranceId
     , defaults, withVoice, withLang, withRate, withPitch, withVolume
     , clampRate, clampPitch, clampVolume
     , synthesisErrorToString, boundaryTypeToString, eventToString
+    )
+import Speech.Synthesis.Config exposing
+    ( Event(..), BoundaryType(..), SynthesisError(..), UtteranceId(..)
     )
 import Test exposing (..)
 import Expect

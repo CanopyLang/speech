@@ -1,11 +1,11 @@
 effect module Speech.Synthesis where { subscription = MySub } exposing
     ( Voice
     , Utterance
-    , UtteranceId(..)
-    , Event(..)
+    , UtteranceId
+    , Event
     , BoundaryInfo
-    , BoundaryType(..)
-    , SynthesisError(..)
+    , BoundaryType
+    , SynthesisError
     , defaults
     , withVoice
     , withLang
@@ -58,10 +58,10 @@ foreign import javascript "external/speech-synthesis.js" as SynthFFI
 type alias Voice = Config.Voice
 type alias Utterance = Config.Utterance
 type alias BoundaryInfo = Config.BoundaryInfo
-type UtteranceId = Config.UtteranceId
-type Event = Config.Event
-type BoundaryType = Config.BoundaryType
-type SynthesisError = Config.SynthesisError
+type alias UtteranceId = Config.UtteranceId
+type alias Event = Config.Event
+type alias BoundaryType = Config.BoundaryType
+type alias SynthesisError = Config.SynthesisError
 
 
 defaults : String -> Utterance
