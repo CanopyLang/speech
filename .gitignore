@@ -1,0 +1,8 @@
+# Regenerable build caches — keep src/, tests/, external/ (FFI), canopy.json.
+canopy-stuff/
+output/
+artifacts.dat
+*.elco
+node_modules/
+.DS_Store
+*.log
